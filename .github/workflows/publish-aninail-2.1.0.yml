@@ -1,0 +1,43 @@
+name: Verify and publish AniNail 2.1.0
+on:
+  workflow_run:
+    workflows: ["Build AniNail 2.1.0"]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '17951c90a9c9b4a501c8a12056823927cb6f9dea' }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify update files and publish reviewed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = gh api repos/bao040906/aninail-listing-agent-v2-updates/releases/506044317 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or !$release.draft -or $release.tag_name -ne 'v2.1.0' -or $release.prerelease) { throw 'Unexpected release state' }
+          foreach ($name in @('AniNail-Listing-Agent-V2-Setup-2.1.0.exe','AniNail-Listing-Agent-V2-Setup-2.1.0.exe.blockmap','latest.yml')) {
+            $asset = @($release.assets | Where-Object { $_.name -eq $name -and $_.state -eq 'uploaded' -and $_.size -gt 0 })
+            if ($asset.Count -ne 1) { throw "Missing or incomplete asset: $name" }
+          }
+          gh release download v2.1.0 --pattern 'AniNail-Listing-Agent-V2-Setup-2.1.0.exe' --pattern 'latest.yml' --dir verify
+          if ($LASTEXITCODE -ne 0) { throw 'Release verification download failed' }
+          $metadata = Get-Content verify/latest.yml -Raw
+          if ($metadata -notmatch '(?m)^version: 2\.1\.0\s*$' -or $metadata -notmatch '(?m)^path: AniNail-Listing-Agent-V2-Setup-2\.1\.0\.exe\s*$') { throw 'Updater metadata mismatch' }
+          $shaMatch = [regex]::Match($metadata, '(?m)^sha512: (\S+)')
+          $stream = [IO.File]::OpenRead("$pwd/verify/AniNail-Listing-Agent-V2-Setup-2.1.0.exe")
+          try { $actual = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash($stream)) } finally { $stream.Dispose() }
+          if (!$shaMatch.Success -or $shaMatch.Groups[1].Value -ne $actual) { throw 'Installer checksum mismatch' }
+          $archive = [Convert]::FromBase64String((Get-Content release-source/aninail-2.1.0.zip.b64 -Raw))
+          [IO.File]::WriteAllBytes("$pwd/AniNail-2.1.0-source.zip", $archive)
+          if ((Get-FileHash AniNail-2.1.0-source.zip -Algorithm SHA256).Hash -ne '1178C931EA9BFD10BF0598AC5BA3976E81DC40D729E71F75356609C66E4A6988') { throw 'Reviewed source checksum mismatch' }
+          gh release upload v2.1.0 AniNail-2.1.0-source.zip --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Source attachment failed' }
+          gh release edit v2.1.0 --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
+          gh release view v2.1.0 --json url,tagName,isDraft,isPrerelease,assets
