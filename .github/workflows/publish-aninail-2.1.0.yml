@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   publish:
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '17951c90a9c9b4a501c8a12056823927cb6f9dea' }}
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '9eac1d239fc6165484e01b640f4b9571db4f89aa' }}
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
