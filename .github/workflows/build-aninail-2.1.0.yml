@@ -1,0 +1,64 @@
+name: Build AniNail 2.1.0
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - release-source/aninail-2.1.0.zip.b64
+permissions:
+  contents: write
+concurrency:
+  group: aninail-release-2.1.0
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Restore reviewed source and official runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [IO.File]::WriteAllBytes("$pwd/source.zip", [Convert]::FromBase64String((Get-Content release-source/aninail-2.1.0.zip.b64 -Raw)))
+          Invoke-WebRequest 'https://github.com/bao040906/aninail-listing-agent-v2-updates/releases/download/v2.0.2/AniNail-Listing-Agent-V2-Setup-2.0.2.exe' -OutFile base.exe
+          if ((Get-FileHash base.exe -Algorithm SHA256).Hash -ne '4A0AF71FB3C52F6578ACDAC236C713ECDE4FBD8FE5CDBF29010E79C31512A195') { throw 'Official runtime checksum mismatch' }
+          7z x base.exe -oinstaller -y
+          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1) { throw 'Runtime extraction failed' }
+          Rename-Item -LiteralPath 'installer/AniNail Listing Agent V2.exe' -NewName electron.exe
+          New-Item -ItemType Directory -Path build-tools
+          Push-Location build-tools
+          npm init -y
+          npm install --save-exact electron-builder@26.15.3 @electron/asar@3.4.1
+          if ($LASTEXITCODE -ne 0) { throw 'Build tools install failed' }
+          Pop-Location
+          node build-tools/node_modules/@electron/asar/bin/asar.js extract installer/resources/app.asar app
+          if ($LASTEXITCODE -ne 0) { throw 'Source extraction failed' }
+          Expand-Archive source.zip -DestinationPath app -Force
+          node --check app/electron/main.mjs
+          node --check app/ui/app.js
+          if ($LASTEXITCODE -ne 0) { throw 'Syntax check failed' }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          node build-tools/node_modules/electron-builder/cli.js --projectDir app --win nsis --publish never --config.electronVersion=44.9.1 --config.npmRebuild=false --config.electronDist=../installer --config.directories.output=../dist
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+      - name: Attach complete update files to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: pwsh
+        run: |
+          gh release upload v2.1.0 dist/AniNail-Listing-Agent-V2-Setup-2.1.0.exe dist/AniNail-Listing-Agent-V2-Setup-2.1.0.exe.blockmap dist/latest.yml --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
+          Get-FileHash dist/AniNail-Listing-Agent-V2-Setup-2.1.0.exe -Algorithm SHA256
+          Get-Content dist/latest.yml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AniNail-2.1.0-installer
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
