@@ -38,7 +38,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Source extraction failed' }
           Expand-Archive source.zip -DestinationPath app -Force
           node --check app/electron/main.mjs
-          node --check app/ui/app.js
+          node --check app/ui/js/app.js
           if ($LASTEXITCODE -ne 0) { throw 'Syntax check failed' }
       - name: Build installer
         shell: pwsh
