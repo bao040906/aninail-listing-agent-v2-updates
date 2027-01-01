@@ -51,6 +51,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         shell: pwsh
         run: |
+          $draft = gh api repos/bao040906/aninail-listing-agent-v2-updates/releases/506044317 --jq .draft
+          if ($draft -ne 'true') { throw 'This build may only attach to the reviewed draft release' }
           gh release upload v2.1.0 dist/AniNail-Listing-Agent-V2-Setup-2.1.0.exe dist/AniNail-Listing-Agent-V2-Setup-2.1.0.exe.blockmap dist/latest.yml --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
           Get-FileHash dist/AniNail-Listing-Agent-V2-Setup-2.1.0.exe -Algorithm SHA256
